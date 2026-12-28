@@ -1,0 +1,15 @@
+# 本机运行数据（登录会话、二维码、日志）
+data/*
+!data/.keep
+termux/bslamp2/data/*
+!termux/bslamp2/data/.keep
+
+auth.json
+*.log
+qr*.png
+web-qr.png
+__pycache__/
+*.pyc
+
+# 个人参数（可选提交；如需保留默认值请按需调整）
+# config.json

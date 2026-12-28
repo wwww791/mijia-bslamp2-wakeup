@@ -1,0 +1,10 @@
+{
+  "steps": 10,
+  "interval": 3,
+  "start": 10,
+  "end": 100,
+  "warm": 1700,
+  "dayCt": 5000,
+  "dayCtAfter": 10,
+  "offAfter": 45
+}

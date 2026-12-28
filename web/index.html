@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1320">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>光唤醒</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div>
+      <h1>光唤醒</h1>
+      <div class="sub">米家床头灯 2 · 云端定时自动化</div>
+    </div>
+    <div class="status">
+      <div class="dotline"><span id="dot" class="dot"></span><span id="devstate">连接中…</span></div>
+      <div class="summary" id="summary">—</div>
+      <div class="next" id="nextwake"></div>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="days" id="days"></div>
+    <div class="hint">点某一天可直接为这天添加 / 修改唤醒（同周几的旧组写入时自动替换）。</div>
+  </section>
+
+  <section class="paramsline" id="paramsline"></section>
+
+  <nav class="actions">
+    <button class="btn primary" onclick="openAdd()">＋ 添加 / 修改</button>
+    <button class="btn" onclick="openDelete()">－ 删除</button>
+    <button class="btn" onclick="openParams()">⚙ 参数</button>
+    <button class="btn" onclick="openRetune()">🎨 色温</button>
+    <button class="btn" onclick="refreshState()">⟳ 刷新</button>
+  </nav>
+
+  <section class="logbox">
+    <div class="logtitle"><span>运行日志</span><a href="#" id="relogin">扫码登录</a></div>
+    <pre id="log"></pre>
+  </section>
+</div>
+
+<!-- 添加 / 修改 -->
+<div class="overlay" id="ov-add" hidden>
+  <div class="sheet">
+    <h2>添加 / 修改唤醒</h2>
+    <p class="tip">先勾选周几；时间可写 7:00、早上7点、下午2点、9点半，多个时间用逗号隔开。</p>
+    <div class="pills" id="add-days"></div>
+    <div class="quick">
+      <button class="chipbtn" data-q="all">每天</button>
+      <button class="chipbtn" data-q="work">工作日</button>
+      <button class="chipbtn" data-q="weekend">周末</button>
+      <button class="chipbtn" data-q="clear">清空</button>
+    </div>
+    <label class="flabel" for="add-time">起床时间</label>
+    <input id="add-time" class="inp" placeholder="例：早上7点, 下午2点" autocomplete="off">
+    <pre id="add-preview" class="preview" hidden></pre>
+    <div class="msg" id="add-msg"></div>
+    <div class="btnrow">
+      <button class="btn" onclick="doAddPreview()">预览</button>
+      <button class="btn primary" id="add-write" onclick="doAddWrite()" disabled>写入云端</button>
+      <button class="btn ghost" onclick="closeSheet('ov-add')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 删除 -->
+<div class="overlay" id="ov-del" hidden>
+  <div class="sheet">
+    <h2>删除唤醒</h2>
+    <div class="radios" id="del-modes">
+      <label><input type="radio" name="delmode" value="days" checked> 按周几</label>
+      <label><input type="radio" name="delmode" value="time"> 按时间</label>
+      <label><input type="radio" name="delmode" value="exact"> 周几 + 时间</label>
+      <label><input type="radio" name="delmode" value="all"> 全部清空</label>
+    </div>
+    <div id="del-days-wrap">
+      <div class="flabel">周几</div>
+      <div class="pills" id="del-days"></div>
+    </div>
+    <div id="del-time-wrap">
+      <label class="flabel" for="del-time">时间</label>
+      <input id="del-time" class="inp" placeholder="例：早上7点" autocomplete="off">
+    </div>
+    <div class="msg" id="del-msg"></div>
+    <div class="btnrow">
+      <button class="btn danger" onclick="doDelete()">删除</button>
+      <button class="btn ghost" onclick="closeSheet('ov-del')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 参数 -->
+<div class="overlay" id="ov-params" hidden>
+  <div class="sheet">
+    <h2>生成参数</h2>
+    <p class="tip">已存在的自动化不会自动重算 —— 改完参数后，重新添加对应周几才会按新参数生成；只改色温请用「色温」按钮。</p>
+    <div class="grid" id="params-grid"></div>
+    <div class="msg" id="params-msg"></div>
+    <div class="btnrow">
+      <button class="btn" onclick="fillDefaults()">恢复默认</button>
+      <button class="btn primary" onclick="doSaveParams()">保存</button>
+      <button class="btn ghost" onclick="closeSheet('ov-params')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 色温 -->
+<div class="overlay" id="ov-retune" hidden>
+  <div class="sheet">
+    <h2>一键改色温</h2>
+    <p class="tip">原地更新已有自动化里的色温，不删除重建。</p>
+    <div class="radios" id="rt-scope">
+      <label><input type="radio" name="rtscope" value="all" checked> 两者都改</label>
+      <label><input type="radio" name="rtscope" value="warm"> 只改渐亮段</label>
+      <label><input type="radio" name="rtscope" value="day"> 只改起床后</label>
+    </div>
+    <div class="grid">
+      <label class="field"><span>渐亮段色温 (K)</span><em>1700–6500K</em><input id="rt-warm" class="inp" type="number" min="1700" max="6500" step="50"></label>
+      <label class="field"><span>起床后色温 (K)</span><em>1700–6500K</em><input id="rt-day" class="inp" type="number" min="1700" max="6500" step="50"></label>
+    </div>
+    <pre id="rt-preview" class="preview" hidden></pre>
+    <div class="msg" id="rt-msg"></div>
+    <div class="btnrow">
+      <button class="btn" onclick="doRetunePreview()">预览改动</button>
+      <button class="btn primary" id="rt-apply" onclick="doRetuneApply()" disabled>应用</button>
+      <button class="btn ghost" onclick="closeSheet('ov-retune')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 扫码登录 -->
+<div class="overlay" id="ov-login" hidden>
+  <div class="sheet center">
+    <h2>米家扫码登录</h2>
+    <p class="tip">打开米家 App → 首页右上角「+」→ 扫一扫，扫描下方二维码并确认。二维码过期会自动刷新。</p>
+    <div class="qrbox"><img id="login-qr" alt="二维码加载中"></div>
+    <div class="msg" id="login-msg">正在准备二维码…</div>
+    <div class="btnrow" style="justify-content:center">
+      <button class="btn ghost" onclick="hideLogin()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
