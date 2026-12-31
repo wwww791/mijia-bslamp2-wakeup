@@ -393,6 +393,19 @@ class WakeGui:
     def next_wake_text(self):
         if not self.state:
             return '下次唤醒：—'
+        n = self.state.get('next')
+        if n:
+            off = n.get('dayOffset', 0)
+            if off == 0:
+                prefix = '今天'
+            elif off == 1:
+                prefix = '明天'
+            else:
+                prefix = '%d月%d日' % (int(n['date'][5:7]), int(n['date'][8:10]))
+            wdname = WEEK[int(n.get('weekday', 1)) - 1]
+            hf = n.get('holidayFilter', '')
+            tag = ' · 节假日跳过' if hf == 'cn_workday' else (' · 仅节假日' if hf == 'cn_freeday' else '')
+            return '下次唤醒：%s %s（%s%s）' % (prefix, n['wake'], wdname, tag)
         now = datetime.now()
         best = None
         best_off = None

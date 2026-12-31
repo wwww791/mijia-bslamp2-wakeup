@@ -7,8 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseTime, parseDays, daysLabel, sameDays, safeDays, buildPlan, toInputs,
-  connect, groupOurScenes, triggerHM, deleteGroup, parseSceneName
+  connect, groupOurScenes, triggerHM, deleteGroup, parseSceneName, holidayFilterOf
 } from './wake.mjs';
+import { nextWake } from './holiday-cn.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CFG_PATH = path.join(HERE, 'config.json');
@@ -81,6 +82,7 @@ function groupInfo(g) {
   return {
     key: g.key, wake: g.wake, label: g.label, days,
     count: g.scenes.length, enabled,
+    holidayFilter: holidayFilterOf(g.scenes[0]),
     start: times[0] ?? null, end: times[times.length - 1] ?? null
   };
 }
@@ -95,11 +97,12 @@ async function cmdState() {
   const list = await client.scenes(home);
   const groups = sortGroups(groupOurScenes(list).map(groupInfo));
   const days = [...new Set(groups.flatMap(g => g.days))].sort((a, b) => a - b);
+  const next = nextWake(groups);
   return {
     ok: true,
     home: { id: home.id, name: home.name },
     device: { name: device.name, model: device.model, online: Boolean(device.online) },
-    groups, days,
+    groups, days, next,
     total: groups.reduce((n, g) => n + g.count, 0),
     enabled: groups.reduce((n, g) => n + g.enabled, 0),
     config: loadConfig()

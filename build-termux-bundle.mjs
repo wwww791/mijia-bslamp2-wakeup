@@ -16,7 +16,7 @@ fs.mkdirSync(path.join(APP, 'web'), { recursive: true });
 fs.mkdirSync(LIB, { recursive: true });
 fs.mkdirSync(path.join(B, 'data'), { recursive: true });
 
-for (const f of ['wake.mjs', 'wake-api.mjs', 'wake-web.mjs']) fs.copyFileSync(path.join(ROOT, f), path.join(APP, f));
+for (const f of ['wake.mjs', 'wake-api.mjs', 'wake-web.mjs', 'holiday-cn.mjs']) fs.copyFileSync(path.join(ROOT, f), path.join(APP, f));
 if (fs.existsSync(path.join(ROOT, 'config.json'))) fs.copyFileSync(path.join(ROOT, 'config.json'), path.join(APP, 'config.json'));
 fs.cpSync(path.join(ROOT, 'web'), path.join(APP, 'web'), { recursive: true });
 for (const f of ['client.mjs', 'cloud.mjs', 'inspect.mjs', 'mijia.mjs']) {

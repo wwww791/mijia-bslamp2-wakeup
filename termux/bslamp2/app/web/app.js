@@ -102,6 +102,14 @@ function paramsText(cfg) {
 function nextWakeText() {
   if (!S) return '';
   if (!S.groups.length) return '还没有设置唤醒';
+  const n = S.next;
+  if (n) {
+    const wd = '周' + DAYCHAR[n.weekday === 0 ? 7 : n.weekday];
+    const prefix = n.dayOffset === 0 ? '今天' : n.dayOffset === 1 ? '明天' : `${Number(n.date.slice(5, 7))}月${Number(n.date.slice(8, 10))}日`;
+    const tag = n.holidayFilter === 'cn_workday' ? ' · 节假日跳过' : n.holidayFilter === 'cn_freeday' ? ' · 仅节假日' : '';
+    return `下次唤醒：${prefix} ${n.wake}（${wd}${tag}）`;
+  }
+  // 旧版后端没有 next 字段时退回按周几计算
   const now = new Date();
   const today = now.getDay() === 0 ? 7 : now.getDay();
   let best = null;
