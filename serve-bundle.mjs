@@ -28,7 +28,7 @@ const page = (files) => `<!doctype html>
 </style></head><body>
 <h1>光唤醒 · 手机下载</h1>
 <p class="sub">点下面的文件下载到手机（保持电脑这个窗口开着）</p>
-${files.map(f => `<a class="card" href="/files/${encodeURIComponent(f.name)}"><b>${f.name}</b><span>${(f.size / 1024).toFixed(0)} KB · 点击下载</span></a>`).join('\n') || '<p class="sub">目录里没有可下载的安装包。</p>'}
+${files.map(f => `<a class="card" href="/files/${encodeURIComponent(f.name)}?v=${f.mtimeMs}"><b>${f.name}</b><span>${(f.size / 1024).toFixed(0)} KB · ${new Date(f.mtimeMs).toLocaleString('zh-CN', { hour12: false })} · 点击下载</span></a>`).join('\n') || '<p class="sub">目录里没有可下载的安装包。</p>'}
 <div class="tip">
  <b>Termux 里直接下载（不用浏览器）：</b><br>
  <code>curl -O http://${lanAddress()}:${PORT}/files/<i>文件名</i></code><br>
@@ -51,7 +51,7 @@ const server = createServer(async (req, res) => {
       const files = [];
       for (const name of names) {
         const st = await stat(path.join(DIR, name));
-        if (st.isFile()) files.push({ name, size: st.size });
+        if (st.isFile()) files.push({ name, size: st.size, mtimeMs: st.mtimeMs });
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(page(files));
@@ -67,6 +67,7 @@ const server = createServer(async (req, res) => {
         'content-type': 'application/octet-stream',
         'content-length': st.size,
         'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'cache-control': 'no-store',
       });
       createReadStream(file).pipe(res);
       return;
