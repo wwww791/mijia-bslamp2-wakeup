@@ -117,7 +117,7 @@ async function cmdPreview(inp) {
   return {
     ok: true, days, label: daysLabel(days), times,
     plans: plans.map(p => ({
-      wake: p.wake.str, label: p.label,
+      wake: p.wake.str, label: p.label, holidayFilter: p.holidayFilter,
       steps: p.steps.map(s => ({ time: s.time.str, row: s.row, name: s.name }))
     })),
     deleteGroups: overlap.map(g => ({ wake: g.wake, label: g.label, count: g.scenes.length })),

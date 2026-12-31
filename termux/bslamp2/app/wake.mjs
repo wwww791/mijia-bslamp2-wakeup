@@ -9,6 +9,7 @@
 //   node wake.mjs list
 //   node wake.mjs cancel --wake 07:00 [--days 1-5]
 //   node wake.mjs cancel --all
+//   node wake.mjs holiday [--commit]   给现有 周一到周五 组补上法定节假日过滤（原地更新）
 //
 // 参数：
 //   --wake HH:MM        起床时刻（支持 7 / 7:00 / 7点 / 7点半 / 早上7点 / 下午2点 / 晚上10点）
@@ -22,6 +23,7 @@
 //   --day-ct-after MIN  起床后多少分钟切色温（默认 10）
 //   --off-after MIN     起床后多少分钟关灯（默认 45；0 = 不关灯）
 //   --replace-overlap   重建时一并删除周几有重叠的其他组
+//   --holiday-filter    auto（默认：周一至周五组自动用 cn_workday）/ cn_workday / cn_freeday / none
 //   --home ID           家庭 ID（默认：账号下唯一的家庭）
 //   --did ID            设备 DID（默认：型号 yeelink.light.bslamp2 的设备）
 
@@ -47,8 +49,10 @@ const USAGE = `米家床头灯 2 光唤醒调度器
   node wake.mjs list                                      查看现有的光唤醒组
   node wake.mjs cancel --wake 07:00 [--days 1-5]          取消某个起床时间的全部光唤醒任务
   node wake.mjs cancel --all                              取消所有光唤醒任务
+  node wake.mjs holiday [--commit]                        给现有周一到周五组补上法定节假日过滤（原地更新）
 
 周几写法：1-5 / 工作日 / 周末 / 每天 / 周一,三,五 / mon-fri；默认 每天。
+节假日：周一至周五组默认加 cn_workday（法定工作日执行，法定节假日跳过）；可用 --holiday-filter 调整。
 其余参数见脚本头部注释。`;
 
 // 解析/参数类错误一律抛异常：CLI 顶层统一打印，菜单程序可捕获后继续循环。
@@ -171,6 +175,16 @@ function numOpt(opt, key, def) {
   return n;
 }
 
+function parseHolidayFilter(input, days) {
+  const raw = String(input ?? '').trim().toLowerCase();
+  const onlyWeekdays = days.length > 0 && days.every(d => d >= 1 && d <= 5);
+  if (!raw || raw === 'auto') return onlyWeekdays ? 'cn_workday' : '';
+  if (['none', 'off', 'no', 'false', '0'].includes(raw)) return '';
+  if (['cn_workday', 'workday', 'workdays'].includes(raw)) return 'cn_workday';
+  if (['cn_freeday', 'freeday', 'holiday', 'holidays'].includes(raw)) return 'cn_freeday';
+  die(`--holiday-filter 只支持 auto / cn_workday / cn_freeday / none：${input}`);
+}
+
 function buildPlan(opt) {
   const wake = parseTime(opt.wake);
   const days = parseDays(opt.days);
@@ -189,6 +203,7 @@ function buildPlan(opt) {
   if (offAfter < 0) die('--off-after 不能为负');
   const label = daysLabel(days);
   const dow = days.length === 7 ? '*' : days.join(',');
+  const holidayFilter = parseHolidayFilter(opt['holiday-filter'], days);
   const W = wake.mins;
   const prefix = `${PREFIX} ${wake.str} ${label}`;
   const steps = [];
@@ -218,17 +233,22 @@ function buildPlan(opt) {
       row: `${t.str}  关灯`
     });
   }
-  return { wake, days, label, dow, prefix, steps };
+  return { wake, days, label, dow, prefix, steps, holidayFilter };
 }
 
 function printPlan(plan) {
   console.log(`\n${PREFIX}计划：起床 ${plan.wake.str} · ${plan.label}`);
-  console.log(`将创建 ${plan.steps.length} 条米家自动化（自动启用）：\n`);
+  const holidayText = plan.holidayFilter === 'cn_workday'
+    ? '法定节假日自动跳过（仅法定工作日执行）'
+    : plan.holidayFilter === 'cn_freeday'
+      ? '仅在法定节假日执行'
+      : '不做节假日过滤';
+  console.log(`将创建 ${plan.steps.length} 条米家自动化（自动启用）；节假日：${holidayText}\n`);
   for (const st of plan.steps) console.log(`  ${st.row}`);
   console.log('');
 }
 
-function sceneBase(name, trigger, actions) {
+function sceneBase(name, trigger, actions, holidayFilter = '') {
   const now = String(Math.floor(Date.now() / 1000));
   return {
     scene_id: '0', uid: '', home_id: '', name, template_id: '0', type: 0, local_dev: '', enable: true,
@@ -237,7 +257,7 @@ function sceneBase(name, trigger, actions) {
     scene_condition: { express: 0, conditions: [] },
     scene_action: { mode: 1, actions },
     value_format: 1,
-    timewindow: { from: '0 0 0 * * * *', to: '0 0 0 * * * *', filter: '', extra: '', time_zone: TZ },
+    timewindow: { from: '0 0 0 * * * *', to: '0 0 0 * * * *', filter: holidayFilter || '', extra: '', time_zone: TZ },
     create_time: now, update_time: now,
     sub_usIds: [], no_record_log: false, parent_usId: '0', scene_id_v1: '0', room_id: '0',
     common_used_roomIds: [], tags: {}, extra: null, icon_url: '', enable_consist: false,
@@ -258,12 +278,14 @@ function toInputs(plan, ctx) {
       };
     });
     const t = st.time;
+    const extraJson = { time_zone: TZ };
+    if (plan.holidayFilter) extraJson.filter = plan.holidayFilter;
     const trigger = {
       id: 1, order: 1, src: 'timer', key: 'timer.crontab', extra: '', name: '', value: '', value_type: 5,
-      extra_json: { time_zone: TZ }, value_json: `0 ${t.m} ${t.h} * * ${plan.dow} *`,
+      extra_json: extraJson, value_json: `0 ${t.m} ${t.h} * * ${plan.dow} *`,
       protocol_type: 2, sc_id: 12, from: 0, value_operation: 0, std_sc_id: '', duration: 0, option_ids: [], data_ver: 0
     };
-    return sceneBase(st.name, trigger, actions);
+    return sceneBase(st.name, trigger, actions, plan.holidayFilter);
   });
 }
 
@@ -364,7 +386,8 @@ async function cmdApply(opt) {
   const mine = list.filter(s => names.has(s.name));
   const enabled = mine.filter(s => s.enable).length;
   console.log(`\n✓ 完成：${mine.length}/${plan.steps.length} 条已在云端（启用 ${enabled}/${mine.length}）。`);
-  console.log(`  起床 ${plan.wake.str} · ${plan.label} · 从现在起每天按此时间自动执行（灯需保持通电联网）。`);
+  const holidayNote = plan.holidayFilter === 'cn_workday' ? '；法定节假日跳过' : plan.holidayFilter === 'cn_freeday' ? '；仅法定节假日执行' : '';
+  console.log(`  起床 ${plan.wake.str} · ${plan.label} · 从现在起按此时间自动执行${holidayNote}（灯需保持通电联网）。`);
 }
 
 async function cmdCancel(opt) {
@@ -407,8 +430,82 @@ async function cmdList(opt) {
   for (const g of groups) {
     const times = g.scenes.map(triggerHM).filter(Boolean).sort();
     const en = g.scenes.filter(s => s.enable).length;
-    console.log(`  ${g.wake}  ${g.label}  ${g.scenes.length} 条  ${times[0] ?? '?'}–${times[times.length - 1] ?? '?'}  启用 ${en}/${g.scenes.length}`);
+    const hf = holidayFilterOf(g.scenes[0]);
+    const hnote = hf === 'cn_workday' ? '  节假日跳过' : hf === 'cn_freeday' ? '  仅法定节假日' : '  节假日正常';
+    console.log(`  ${g.wake}  ${g.label}  ${g.scenes.length} 条  ${times[0] ?? '?'}–${times[times.length - 1] ?? '?'}  启用 ${en}/${g.scenes.length}${hnote}`);
   }
+}
+
+function holidayFilterOf(scene) {
+  const d = scene.definition;
+  const tw = d?.timewindow?.filter || '';
+  const tr = d?.scene_trigger?.triggers?.[0]?.extra_json?.filter || '';
+  return tw || tr || '';
+}
+
+function makeHolidayPatch(scene, filter) {
+  const d = scene.definition;
+  const triggers = (d.scene_trigger?.triggers || []).map(t => {
+    const extra = { ...(t.extra_json || {}) };
+    if (filter) extra.filter = filter; else delete extra.filter;
+    return { ...t, extra_json: extra };
+  });
+  return {
+    timewindow: { ...(d.timewindow || {}), filter: filter || '' },
+    scene_trigger: { ...(d.scene_trigger || {}), triggers }
+  };
+}
+
+function groupHolidayFilter(days) {
+  return days.length > 0 && days.every(d => d >= 1 && d <= 5) ? 'cn_workday' : '';
+}
+
+async function cmdHoliday(opt) {
+  const { client, home } = await connect(opt);
+  const list = await client.scenes(home);
+  const groups = groupOurScenes(list);
+  if (!groups.length) { console.log('当前没有任何光唤醒自动化。'); return; }
+  const targets = [];
+  for (const g of groups) {
+    const days = safeDays(g.label);
+    if (!days) die(`无法识别周几标签：${g.label}`);
+    const filter = groupHolidayFilter(days);
+    for (const s of g.scenes) {
+      if (!s.fullDefinition) continue;
+      const tw = s.definition?.timewindow?.filter || '';
+      const tf = (s.definition?.scene_trigger?.triggers || []).map(t => t.extra_json?.filter || '');
+      if (tw === filter && tf.every(x => x === (filter || ''))) continue;
+      targets.push({ scene: s, filter });
+    }
+  }
+  if (!targets.length) {
+    console.log('所有光唤醒自动化已有正确的节假日过滤：周一到周五组 = cn_workday，其他 = 不过滤。');
+    return;
+  }
+  console.log(`将更新 ${targets.length} 条场景：周一到周五组写入 filter=cn_workday（法定节假日跳过）。`);
+  if (!opt.commit) {
+    console.log('当前为预览，未写入云端；确认后加 --commit。');
+    return;
+  }
+  let done = 0;
+  for (const { scene, filter } of targets) {
+    const res = await client.saveScene(home, scene, makeHolidayPatch(scene, filter), true);
+    if (!res.confirmed) throw new Error(`更新「${scene.name}」未确认`);
+    done++;
+    console.log(`✓ ${scene.name}`);
+  }
+  const after = await client.scenes(home);
+  const ours = after.filter(s => parseSceneName(s.name));
+  const bad = ours.filter(s => {
+    const days = safeDays(parseSceneName(s.name).label) || [];
+    const want = groupHolidayFilter(days);
+    const tw = s.definition?.timewindow?.filter || '';
+    const tf = (s.definition?.scene_trigger?.triggers || []).map(t => t.extra_json?.filter || '');
+    return !(tw === want && tf.every(x => x === (want || '')));
+  });
+  console.log(`
+✓ 完成：已更新 ${done} 条；回读校验 ${bad.length === 0 ? '通过' : `失败（${bad.length} 条）`}；共 ${ours.length} 条光唤醒。`);
+  if (bad.length) process.exitCode = 1;
 }
 
 async function main() {
@@ -426,13 +523,15 @@ async function main() {
     await cmdCancel(opt);
   } else if (cmd === 'list') {
     await cmdList(opt);
+  } else if (cmd === 'holiday') {
+    await cmdHoliday(opt);
   } else die(`未知命令：${cmd}\n\n${USAGE}`);
 }
 
 // 供菜单程序（wake-menu.mjs）复用；直接运行本文件时仍走 CLI。
 export {
   PREFIX, MODEL, parseTime, parseDays, daysLabel, sameDays, safeDays,
-  buildPlan, toInputs, connect, parseSceneName, groupOurScenes, triggerHM, deleteGroup, sceneBase
+  buildPlan, toInputs, connect, parseSceneName, groupOurScenes, triggerHM, deleteGroup, sceneBase, parseHolidayFilter, holidayFilterOf, makeHolidayPatch
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

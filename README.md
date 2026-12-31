@@ -16,6 +16,8 @@
 - **手机 Termux 版**：无需电脑，手机本地起页面（`http://127.0.0.1:8787/`），改设置随时可用；
   当天的光唤醒照常由小米云端执行，跟手机/电脑开关机无关。
 - **一键改色温** `retune`：直接改已有自动化里的色温动作，不删除、不重建、不改变时间与亮度。
+- **法定节假日自动跳过**：周一至周五组默认带小米云端 `cn_workday` 过滤，法定节假日不触发；
+  `node wake.mjs holiday --commit` 可给已有周一至周五组原地补上过滤。
 - 默认曲线：`10 档 × 3 分钟`（醒前约 27 分钟起亮），亮度 `10% → 100%`，渐亮色温 `1700K`（暖黄），
   起床后 `+10 分钟` 切 `5000K`（中性白；可调），`+45 分钟` 关灯。
 
@@ -78,6 +80,11 @@ node qr-login-server.mjs
 - **删除**：按周几 / 按时间 / 周几+时间 / 全部；网页版与图形面板都先给预览/清单，确认后才写云端。
 - 名称形如 `光唤醒 07:00 工作日 01` … `光唤醒 07:00 工作日 10`、`光唤醒 07:00 工作日 起床后转亮`、`光唤醒 07:00 工作日 关灯`。
 - 触发方式：云端 7 段 crontab 定时（`0 分钟 小时 * * 周几 *`，`Asia/Shanghai`）。
+- **节假日过滤**：所选周几全部在周一至周五（1–5）时，默认在场景 `timewindow.filter` 与触发器 `extra_json.filter`
+  同时写入 `cn_workday`（小米云端法定工作日过滤），法定节假日当天不触发；周末/每天组默认不写过滤。
+  可用 `--holiday-filter auto|cn_workday|cn_freeday|none` 覆盖（`cn_freeday` 只在法定节假日执行，`none` 关闭过滤）。
+  注意：`cn_workday` 按中国大陆法定工作日日历判断；周六/周日本身不在 `周一到周五` 组的 crontab 内，
+  调休上班的周末也不会触发。
 
 默认以 07:00 为例（10 档 × 3 分钟）：
 
@@ -101,6 +108,8 @@ node wake.mjs list
 node wake.mjs cancel --wake 07:00
 node wake.mjs cancel --wake 07:00 --days 1-5
 node wake.mjs cancel --all
+node wake.mjs holiday            # 预览：给已有周一至周五组补节假日过滤
+node wake.mjs holiday --commit   # 真正写入云端
 ```
 
 | 命令 | 作用 | 写云端 |
@@ -111,6 +120,8 @@ node wake.mjs cancel --all
 | `cancel --wake HH:MM` | 取消该起床时间的**全部**光唤醒任务 | 是 |
 | `cancel --wake HH:MM --days ...` | 只取消该起床时间、该周几组 | 是 |
 | `cancel --all` | 取消所有光唤醒任务 | 是 |
+| `holiday` | 预览给已有周一至周五组补 `cn_workday` 节假日过滤（原地更新，不删除重建） | 否 |
+| `holiday --commit` | 执行上面的节假日过滤更新 | 是 |
 
 参数：
 
@@ -124,6 +135,7 @@ node wake.mjs cancel --all
 - `--day-ct-after MIN` 起床后几分钟切色温（默认 10）
 - `--off-after MIN` 起床后几分钟关灯（默认 45；`0` = 不关灯）
 - `--replace-overlap` 重建时一并删除周几有重叠的其他组
+- `--holiday-filter auto|cn_workday|cn_freeday|none` 节假日过滤；默认 `auto`（周一至周五组用 `cn_workday`，其他组不过滤）
 - `--home ID` / `--did ID` 多家庭/多灯时指定（默认按型号选灯）
 
 `config.json`（面板里的「生成参数」）保存在本目录；**修改参数不会自动重算已建组**，重新添加对应周几才生效。
@@ -203,6 +215,7 @@ config.json            默认参数（10 档 × 3 分钟，1700K → 5000K，+45
 - 云端场景动作只接受 `set_properties` / `action`；「亮度+」等价于设置 `brightness-delta`（+10% 一档）；多动作场景 `id/order` 必须从 1 递增（否则小米报 `[SetScene] action Order is invalid`）。
 - 自动化挂在「普通自动化/手动场景」里，大量条数会撑满面板列表；取消按周几/时间/全部走本程序即可。
 - 网页版需要本机起服务（电脑或手机上的 Termux）；光唤醒本身不需要。
+- 节假日过滤使用小米云端的 `cn_workday`（中国大陆法定工作日语义，经实测可用）；中国以外地区请用 `--holiday-filter none` 或手动调整。
 
 ## 许可与致谢
 
